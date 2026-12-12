@@ -1,0 +1,11 @@
+# Python bytecode
+__pycache__/
+*.pyc
+
+# Left by building or installing the package
+build/
+dist/
+*.egg-info/
+
+# macOS
+.DS_Store
