@@ -16,6 +16,7 @@ import zlib
 
 PORT = 5009
 VERSION = 0x00030001
+GET_PROPERTY = 0x14
 SET_PROPERTY = 0x15
 AUTHENTICATE = 0x1A
 STATIC_KEY = bytes.fromhex("5b6faf5d9d5b0e1351f2da1de7e8d673")
@@ -262,34 +263,53 @@ class _Session:
             raise ACPError("device failed to prove it knows the password")
         self.enc, self.dec = session_ciphers(K, client_iv, reply["iv"])
 
-    def setprop(self, name, value):
+    def property_request(self, action, command, flags, name, value):
+        """Sends one property element; returns the values in the reply."""
         element = name.encode("ascii") + struct.pack(">II", 0, len(value)) + value
-        self.send(build_message(SET_PROPERTY, element))
+        self.send(build_message(command, element, flags=flags))
         _, error_code = self.recv_header()
         if error_code:
-            raise ACPError(f"setprop {name} failed: error code {error_code}")
+            raise ACPError(f"{action} {name} failed: error code {error_code}")
+        values = []
         while True:
-            pname, flags, size = struct.unpack(">4sII", self.recv(12))
+            pname, pflags, size = struct.unpack(">4sII", self.recv(12))
             data = self.recv(size)
-            if flags & 1:
-                raise ACPError(f"setprop {pname!r} failed: {data.hex()}")
+            if pflags & 1:
+                raise ACPError(f"{action} {pname!r} failed: {data.hex()}")
             if pname == b"\x00\x00\x00\x00":
-                return
+                return values
+            values.append(data)
 
 
-def _set(host, password, name, value, port):
+def _request(host, password, port, *request):
     session = _Session(host, port)
     with session.sock:
         session.login(password)
-        session.setprop(name, value)
+        return session.property_request(*request)
 
 
 def setprop(host, password, name, value, port=PORT):
-    _set(host, password, name, encode_value(name, value), port)
+    _request(host, password, port, "setprop", SET_PROPERTY, 0, name, encode_value(name, value))
 
 
 def reboot(host, password, port=PORT):
-    _set(host, password, "acRB", b"\x00" * 4, port)
+    _request(host, password, port, "reboot", SET_PROPERTY, 0, "acRB", b"\x00" * 4)
+
+
+def getprop(host, password, name, port=PORT):
+    """Returns the property's raw value."""
+    values = _request(host, password, port, "getprop", GET_PROPERTY, 4, name, b"\x00" * 4)
+    if not values:
+        raise ACPError(f"getprop {name}: device returned no value")
+    return values[0]
+
+
+def format_value(value):
+    """Printable text as text (trailing NULs dropped), anything else as hex."""
+    text = value.rstrip(b"\x00")
+    if text and all(32 <= b < 127 for b in text):
+        return text.decode("ascii")
+    return "0x" + value.hex()
 
 
 def main():
@@ -300,10 +320,14 @@ def main():
     sp = sub.add_parser("setprop")
     sp.add_argument("name")
     sp.add_argument("value")
+    gp = sub.add_parser("getprop")
+    gp.add_argument("name")
     sub.add_parser("reboot")
     args = p.parse_args()
     password = args.password if args.password is not None else getpass.getpass()
     if args.cmd == "setprop":
         setprop(args.host, password, args.name, args.value)
+    elif args.cmd == "getprop":
+        print(format_value(getprop(args.host, password, args.name)))
     else:
         reboot(args.host, password)

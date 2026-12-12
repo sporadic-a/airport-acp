@@ -101,16 +101,16 @@ class SessionCipherTest(unittest.TestCase):
 
 
 class FakeAirPort:
-    """Server side of the ACP SRP login + encrypted setprop, for tests."""
+    """Server side of the ACP SRP login + one encrypted property request, for tests."""
 
-    def __init__(self, password=PASSWORD, prop_error=False):
-        self.password, self.prop_error = password, prop_error
+    def __init__(self, password=PASSWORD, prop_error=False, value=None):
+        self.password, self.prop_error, self.value = password, prop_error, value
         self.srv = socket.socket()
         self.srv.bind(("127.0.0.1", 0))
         self.srv.listen(1)
         self.port = self.srv.getsockname()[1]
         self.received = None
-        self.thread = threading.Thread(target=self.run)
+        self.thread = threading.Thread(target=self.run, daemon=True)
         self.thread.start()
 
     def recv_msg(self, conn, dec=lambda b: b):
@@ -151,10 +151,13 @@ class FakeAirPort:
             to_srv, to_cli = acp3.session_ciphers(K, req["iv"], siv)
             header, body = self.recv_msg(conn, to_srv)
             self.received = (header, body)
+            out = acp3.build_message(struct.unpack(">i", header[28:32])[0], b"")
             if self.prop_error:
-                out = acp3.build_message(0x15, b"") + body[:4] + struct.pack(">II", 1, 4) + b"\xff\xff\xff\xf0"
+                out += body[:4] + struct.pack(">II", 1, 4) + b"\xff\xff\xff\xf0"
             else:
-                out = acp3.build_message(0x15, b"") + b"\x00" * 12
+                if self.value is not None:
+                    out += body[:4] + struct.pack(">II", 0, len(self.value)) + self.value
+                out += b"\x00" * 12
             conn.sendall(to_cli(out))
 
 
@@ -184,6 +187,36 @@ class ClientFlowTest(unittest.TestCase):
         with self.assertRaises(acp3.ACPError):
             acp3.setprop("127.0.0.1", PASSWORD, "dbug", "0x3000", port=fake.port)
         fake.thread.join()
+
+    def test_getprop_returns_value(self):
+        fake = FakeAirPort(value=b"AirPort Extreme")
+        self.assertEqual(acp3.getprop("127.0.0.1", PASSWORD, "syNm", port=fake.port), b"AirPort Extreme")
+        fake.thread.join()
+        header, body = fake.received
+        flags, _, command = struct.unpack(">iii", header[20:32])
+        self.assertEqual((flags, command), (4, 0x14))
+        self.assertEqual(header[48:80], b"\x00" * 32)
+        self.assertEqual(body, b"syNm" + struct.pack(">II", 0, 4) + b"\x00" * 4)
+
+    def test_getprop_error_raises(self):
+        fake = FakeAirPort(prop_error=True)
+        with self.assertRaises(acp3.ACPError):
+            acp3.getprop("127.0.0.1", PASSWORD, "zzzz", port=fake.port)
+        fake.thread.join()
+
+    def test_getprop_without_value_raises(self):
+        fake = FakeAirPort()  # replies with only the end marker
+        with self.assertRaises(acp3.ACPError):
+            acp3.getprop("127.0.0.1", PASSWORD, "syNm", port=fake.port)
+        fake.thread.join()
+
+
+class FormatValueTest(unittest.TestCase):
+    def test_text(self):
+        self.assertEqual(acp3.format_value(b"AirPort Extreme\x00"), "AirPort Extreme")
+
+    def test_binary_as_hex(self):
+        self.assertEqual(acp3.format_value(b"\x00\x00\x30\x00"), "0x00003000")
 
 
 if __name__ == "__main__":

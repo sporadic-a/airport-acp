@@ -38,13 +38,17 @@ Turn off firmware update checks, then reboot:
 If you leave out the password, the script asks for it. That keeps it out of
 your shell history.
 
-To set another property, or to reboot without changing anything, run the `acp3`
-package directly:
+To read or set another property, or to reboot without changing anything, run
+the `acp3` package directly:
 
 ```
+python3 -m acp3 --host 10.0.1.1 --password PASSWORD getprop syNm
 python3 -m acp3 --host 10.0.1.1 --password PASSWORD setprop dbug 0x3000
 python3 -m acp3 --host 10.0.1.1 --password PASSWORD reboot
 ```
+
+`getprop` prints the value as text if it is printable, and otherwise as hex
+(for example `0x00003000`). It does not know each property's type.
 
 The device listens on TCP port 5009.
 
@@ -109,5 +113,6 @@ python3 -m unittest
 
 - Byte-for-byte checks against node-acp's own code (via the reference values)
   all pass.
-- `acp3` has logged in and set properties against node-acp's ACP server.
+- `acp3` has logged in, set properties and read properties against node-acp's
+  ACP server.
 - It has **not yet been run against a real AirPort.**
