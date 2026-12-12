@@ -109,10 +109,3 @@ python3 -m unittest
 - `tests/test_scripts.py` checks that the two scripts send the right commands in the
   right order.
 
-## Status
-
-- Byte-for-byte checks against node-acp's own code (via the reference values)
-  all pass.
-- `acp3` has logged in, set properties and read properties against node-acp's
-  ACP server.
-- It has **not yet been run against a real AirPort.**
