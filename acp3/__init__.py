@@ -31,6 +31,18 @@ class ACPError(Exception):
     pass
 
 
+# The device returns this status when SRP authentication fails (wrong password).
+AUTH_FAILED = -6754
+
+
+class AuthenticationError(ACPError):
+    """Login was rejected by the device (wrong password)."""
+
+    def __init__(self, error_code):
+        super().__init__(f"authentication failed (wrong password): error code {error_code}")
+        self.error_code = error_code
+
+
 # --- Messages -----------------------------------------------------------------
 
 def header_key(password):
@@ -248,8 +260,10 @@ class _Session:
     def auth_step(self, payload):
         self.send(build_message(AUTHENTICATE, cfl_encode(payload), flags=4, key=header_key("")))
         header, error_code = self.recv_header()
+        if error_code == AUTH_FAILED:
+            raise AuthenticationError(error_code)
         if error_code:
-            raise ACPError(f"login failed (wrong password?): error code {error_code}")
+            raise ACPError(f"login failed: error code {error_code}")
         size, = struct.unpack(">i", header[16:20])
         return cfl_decode(self.recv(size))
 

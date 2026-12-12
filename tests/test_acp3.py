@@ -182,6 +182,14 @@ class ClientFlowTest(unittest.TestCase):
             acp3.setprop("127.0.0.1", "wrong", "dbug", "0x3000", port=fake.port)
         fake.thread.join()
 
+    def test_wrong_password_raises_authentication_error(self):
+        fake = FakeAirPort()
+        with self.assertRaises(acp3.AuthenticationError) as cm:
+            acp3.setprop("127.0.0.1", "wrong", "dbug", "0x3000", port=fake.port)
+        fake.thread.join()
+        self.assertEqual(cm.exception.error_code, -6754)
+        self.assertIsInstance(cm.exception, acp3.ACPError)
+
     def test_property_error_raises(self):
         fake = FakeAirPort(prop_error=True)
         with self.assertRaises(acp3.ACPError):
